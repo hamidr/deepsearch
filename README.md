@@ -1,4 +1,4 @@
-# DeepSearch
+# Forage
 
 Local deep research agent that iteratively searches the web via DuckDuckGo, fetches pages, and uses a local LLM (via [Ollama](https://ollama.com)) to analyze findings, identify knowledge gaps, refine queries, and synthesize a report.
 
@@ -25,7 +25,7 @@ nix run github:hamidr/deepsearch -- "your research question"
 
 # Or build and run
 nix build
-./result/bin/deepsearch "your research question"
+./result/bin/forage "your research question"
 
 # Dev shell with all dependencies
 nix develop
@@ -35,13 +35,13 @@ nix develop
 
 ```sh
 pip install -r requirements.txt
-python deepsearch.py "your research question"
+python forage.py "your research question"
 ```
 
 ### Options
 
 ```
-deepsearch [-h] [-m MODEL] [-n ITERATIONS] [question ...]
+forage [-h] [-m MODEL] [-n ITERATIONS] [question ...]
 
   question              Research question (or omit for interactive prompt)
   -m, --model MODEL     Ollama model name (default: qwen2.5)
@@ -51,5 +51,5 @@ deepsearch [-h] [-m MODEL] [-n ITERATIONS] [question ...]
 ## Example
 
 ```sh
-deepsearch -m llama3 -n 3 "What are the trade-offs between SQLite and PostgreSQL for embedded analytics?"
+forage -m llama3 -n 3 "What are the trade-offs between SQLite and PostgreSQL for embedded analytics?"
 ```

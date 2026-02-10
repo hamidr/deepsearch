@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DeepSearch — Local deep research agent using DuckDuckGo + Ollama (deepseek-r1).
+Forage — Local deep research agent using DuckDuckGo + Ollama.
 
 Iteratively searches the web, fetches pages, and uses a local LLM to analyze
 findings, identify knowledge gaps, refine queries, and synthesize a report.
@@ -303,7 +303,7 @@ def synthesize_report(question, findings, config, llm):
 # ── Orchestrator ─────────────────────────────────────────────────────────────
 
 
-def deepsearch(
+def forage(
     question,
     config=None,
     llm=None,
@@ -322,7 +322,7 @@ def deepsearch(
     if fetch is None:
         fetch = lambda url: fetch_page(url, page_char_limit=config.page_char_limit)
 
-    banner(f"DeepSearch: {question}")
+    banner(f"Forage: {question}")
 
     all_findings = []
     visited_urls = set()
@@ -377,7 +377,7 @@ def deepsearch(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="DeepSearch — local deep research with DuckDuckGo + Ollama"
+        description="Forage — local deep research with DuckDuckGo + Ollama"
     )
     parser.add_argument("question", nargs="*", help="Research question")
     parser.add_argument("-m", "--model", default="qwen2.5", help="Ollama model name")
@@ -389,14 +389,14 @@ def main():
 
     question = " ".join(args.question) if args.question else ""
     if not question:
-        print(f"{C.BOLD}DeepSearch{C.RESET} — local deep research with DuckDuckGo + Ollama\n")
+        print(f"{C.BOLD}Forage{C.RESET} — local deep research with DuckDuckGo + Ollama\n")
         question = input(f"{C.CYAN}Enter research question:{C.RESET} ").strip()
         if not question:
             print("No question provided.")
             sys.exit(1)
 
     config = Config(model=args.model, max_iterations=args.iterations)
-    deepsearch(question, config=config)
+    forage(question, config=config)
 
 
 if __name__ == "__main__":

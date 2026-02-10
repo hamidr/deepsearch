@@ -88,16 +88,16 @@
             pythonImportsCheck = [ "ddgs" ];
           };
 
-          # ── deepsearch ───────────────────────────────────────────────
-          deepsearch = py.buildPythonApplication {
-            pname = "deepsearch";
+          # ── forage ────────────────────────────────────────────────────
+          forage = py.buildPythonApplication {
+            pname = "forage";
             version = "0.1.0";
             pyproject = true;
 
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
-                ./deepsearch.py
+                ./forage.py
                 ./pyproject.toml
               ];
             };
@@ -115,14 +115,14 @@
 
             meta = {
               description = "Local deep research agent using DuckDuckGo + Ollama";
-              mainProgram = "deepsearch";
+              mainProgram = "forage";
             };
           };
         in
         {
           packages = {
-            inherit deepsearch;
-            default = deepsearch;
+            inherit forage;
+            default = forage;
           };
 
           devShells.default = pkgs.mkShell {

@@ -3,7 +3,7 @@ requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "deepsearch"
+name = "forage"
 version = "0.1.0"
 description = "Local deep research agent using DuckDuckGo + Ollama"
 requires-python = ">=3.10"
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-deepsearch = "deepsearch:main"
+forage = "forage:main"
 
 [tool.setuptools]
-py-modules = ["deepsearch"]
+py-modules = ["forage"]
