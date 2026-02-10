@@ -24,7 +24,7 @@ from ddgs import DDGS
 
 @dataclass(frozen=True)
 class Config:
-    model: str = "qwen2.5"
+    model: str  # resolved by resolve_model() before construction
     max_iterations: int = 5
     queries_per_round: int = 3
     results_per_query: int = 5
@@ -100,10 +100,54 @@ def extract_text(html, limit):
     return text[:limit]
 
 
+# ── Model resolution ────────────────────────────────────────────────────────
+
+
+PREFERRED_MODELS = ["qwen2.5", "llama3"]
+
+
+def _match_model(name, model_names):
+    """Match a model name allowing prefix matches (e.g. 'qwen2.5' -> 'qwen2.5:latest')."""
+    return next((n for n in model_names if n == name or n.startswith(f"{name}:")), None)
+
+
+def resolve_model(preferred=None):
+    """Return an explicit Ollama model name, or exit with an error."""
+    try:
+        response = ollama.list()
+    except Exception as e:
+        log("!", f"Cannot connect to Ollama: {e}", C.RED)
+        sys.exit(1)
+
+    model_names = [m.model for m in response.models]
+
+    if not model_names:
+        log("!", "No models available in Ollama. Pull one first: ollama pull <model>", C.RED)
+        sys.exit(1)
+
+    if preferred:
+        match = _match_model(preferred, model_names)
+        if match:
+            return match
+        log("!", f"Model '{preferred}' not found in Ollama.", C.RED)
+        log(" ", f"Available models: {', '.join(model_names)}", C.DIM)
+        sys.exit(1)
+
+    for candidate in PREFERRED_MODELS:
+        match = _match_model(candidate, model_names)
+        if match:
+            log("*", f"No model specified — using '{match}'", C.YELLOW)
+            return match
+
+    chosen = model_names[0]
+    log("*", f"No model specified — using '{chosen}'", C.YELLOW)
+    return chosen
+
+
 # ── Default I/O implementations ─────────────────────────────────────────────
 
 
-def llm_call(prompt, system="You are a research assistant.", *, model="qwen2.5"):
+def llm_call(prompt, system="You are a research assistant.", *, model):
     resp = ollama.chat(
         model=model,
         messages=[
@@ -223,7 +267,8 @@ def plan_queries(question, findings, config, llm):
     )
     try:
         plan = extract_json(raw)
-        queries = plan.get("queries", [question])[: config.queries_per_round]
+        raw_queries = plan.get("queries", [question])[: config.queries_per_round]
+        queries = [q[0] if isinstance(q, list) else q for q in raw_queries]
     except (ValueError, json.JSONDecodeError):
         queries = [question]
 
@@ -304,7 +349,8 @@ def forage(
     search=None,
     fetch=None,
 ):
-    config = config or Config()
+    if config is None:
+        config = Config(model=resolve_model())
 
     # Build default callables that close over config
     if llm is None:
@@ -366,7 +412,7 @@ def forage(
 def main():
     parser = argparse.ArgumentParser(description="Forage — local deep research with DuckDuckGo + Ollama")
     parser.add_argument("question", nargs="*", help="Research question")
-    parser.add_argument("-m", "--model", default="qwen2.5", help="Ollama model name")
+    parser.add_argument("-m", "--model", default=None, help="Ollama model name (auto-detected if omitted)")
     parser.add_argument(
         "-n",
         "--iterations",
@@ -384,7 +430,8 @@ def main():
             print("No question provided.")
             sys.exit(1)
 
-    config = Config(model=args.model, max_iterations=args.iterations)
+    model = resolve_model(args.model)
+    config = Config(model=model, max_iterations=args.iterations)
     forage(question, config=config)
 
 
