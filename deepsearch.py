@@ -11,6 +11,8 @@ import json
 import re
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import httpx
 import ollama
@@ -19,17 +21,28 @@ from ddgs import DDGS
 
 # ── Configuration ────────────────────────────────────────────────────────────
 
-DEFAULT_MODEL = "qwen2.5"
-MAX_ITERATIONS = 5
-QUERIES_PER_ROUND = 3
-RESULTS_PER_QUERY = 5
-PAGES_TO_FETCH_PER_QUERY = 2
-PAGE_CHAR_LIMIT = 3000
-SEARCH_DELAY_SEC = 1.0
-FINDINGS_CONTEXT_LIMIT = 12000  # max chars of findings sent to LLM per call
+
+@dataclass(frozen=True)
+class Config:
+    model: str = "qwen2.5"
+    max_iterations: int = 5
+    queries_per_round: int = 3
+    results_per_query: int = 5
+    pages_per_query: int = 2
+    page_char_limit: int = 3000
+    search_delay: float = 1.0
+    findings_limit: int = 12000
+
+
+# ── Dependency type aliases ──────────────────────────────────────────────────
+
+LlmFn = Callable[[str, str], str]  # (prompt, system_msg) -> response
+SearchFn = Callable[[str, int], list[dict]]  # (query, max_results) -> results
+FetchFn = Callable[[str], str | None]  # (url) -> page_text | None
 
 
 # ── Terminal formatting ──────────────────────────────────────────────────────
+
 
 class C:
     BOLD = "\033[1m"
@@ -51,17 +64,7 @@ def banner(title):
     print(f"\n{C.BOLD}{C.CYAN}{rule}\n  {title}\n{rule}{C.RESET}\n", flush=True)
 
 
-# ── LLM helpers ──────────────────────────────────────────────────────────────
-
-def llm(prompt, system="You are a research assistant.", model=DEFAULT_MODEL):
-    resp = ollama.chat(
-        model=model,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-    )
-    return resp["message"]["content"]
+# ── Pure helpers ─────────────────────────────────────────────────────────────
 
 
 def strip_think(text):
@@ -72,11 +75,9 @@ def strip_think(text):
 def extract_json(text):
     """Pull the first JSON object out of an LLM response."""
     text = strip_think(text)
-    # fenced code block
     m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
     if m:
         return json.loads(m.group(1))
-    # bare JSON
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if m:
         return json.loads(m.group(0))
@@ -89,9 +90,31 @@ def truncate(text, limit):
     return text[:limit] + "\n\n[... truncated ...]"
 
 
-# ── Web helpers ──────────────────────────────────────────────────────────────
+def extract_text(html, limit):
+    """Pure: HTML string → cleaned plain text, truncated to limit."""
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "nav", "footer", "header", "aside", "svg"]):
+        tag.decompose()
+    text = soup.get_text(separator="\n", strip=True)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text[:limit]
 
-def search_ddg(query, max_results=RESULTS_PER_QUERY):
+
+# ── Default I/O implementations ─────────────────────────────────────────────
+
+
+def llm_call(prompt, system="You are a research assistant.", *, model="qwen2.5"):
+    resp = ollama.chat(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+    )
+    return resp["message"]["content"]
+
+
+def search_ddg(query, max_results=5):
     try:
         with DDGS() as ddgs:
             return list(ddgs.text(query, max_results=max_results))
@@ -100,7 +123,7 @@ def search_ddg(query, max_results=RESULTS_PER_QUERY):
         return []
 
 
-def fetch_page(url, timeout=10):
+def fetch_page(url, timeout=10, *, page_char_limit=3000):
     try:
         headers = {
             "User-Agent": (
@@ -112,15 +135,8 @@ def fetch_page(url, timeout=10):
         with httpx.Client(follow_redirects=True, timeout=timeout) as client:
             r = client.get(url, headers=headers)
             r.raise_for_status()
-
-        soup = BeautifulSoup(r.text, "html.parser")
-        for tag in soup(["script", "style", "nav", "footer", "header", "aside", "svg"]):
-            tag.decompose()
-
-        text = soup.get_text(separator="\n", strip=True)
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        return text[:PAGE_CHAR_LIMIT]
-    except Exception as e:
+        return extract_text(r.text, page_char_limit)
+    except Exception:
         return None
 
 
@@ -187,78 +203,140 @@ Requirements:
 - Cite the source URLs inline where relevant"""
 
 
-# ── Core agent loop ──────────────────────────────────────────────────────────
+# ── Step functions ───────────────────────────────────────────────────────────
 
-def deepsearch(question, model=DEFAULT_MODEL, max_iter=MAX_ITERATIONS):
+
+def _join_findings(findings, limit):
+    joined = "\n\n---\n\n".join(findings)
+    return truncate(joined, limit)
+
+
+def plan_queries(question, findings, config, llm):
+    """Ask LLM for search queries based on the question and findings so far."""
+    log(">>", "Planning search queries ...", C.CYAN)
+    ctx = ""
+    if findings:
+        ctx = f"Knowledge so far (abbreviated):\n{truncate(_join_findings(findings, config.findings_limit), 4000)}"
+
+    raw = llm(
+        PLAN_PROMPT.format(
+            n=config.queries_per_round, context=ctx, question=question
+        ),
+    )
+    try:
+        plan = extract_json(raw)
+        queries = plan.get("queries", [question])[: config.queries_per_round]
+    except (ValueError, json.JSONDecodeError):
+        queries = [question]
+
+    for q in queries:
+        log("  ->", q, C.DIM)
+    return queries
+
+
+def execute_searches(queries, visited_urls, config, search, fetch):
+    """Run queries, fetch pages, return new findings. Mutates visited_urls."""
+    round_findings = []
+    for query in queries:
+        log("o", f"Searching: {query}", C.YELLOW)
+        results = search(query, config.results_per_query)
+
+        if not results:
+            log("  !", "No results", C.RED)
+            continue
+
+        for r in results:
+            title = r.get("title", "")
+            url = r.get("href", "")
+            snippet = r.get("body", "")
+            round_findings.append(f"[{title}]({url})\n{snippet}")
+            log("  +", title[:70], C.GREEN)
+
+        urls = [
+            r["href"]
+            for r in results[: config.pages_per_query]
+            if r.get("href") and r["href"] not in visited_urls
+        ]
+        for url in urls:
+            visited_urls.add(url)
+            log("  @", f"Fetching {url[:72]} ...", C.DIM)
+            content = fetch(url)
+            if content:
+                round_findings.append(f"[Content from {url}]\n{content}")
+
+        time.sleep(config.search_delay)
+
+    return round_findings
+
+
+def evaluate_progress(question, findings, iteration, config, llm):
+    """Ask LLM whether to continue searching or synthesize."""
+    log("?", "Evaluating progress ...", C.CYAN)
+    raw = llm(
+        DECIDE_PROMPT.format(
+            question=question,
+            iteration=iteration,
+            max_iter=config.max_iterations,
+            findings=_join_findings(findings, config.findings_limit),
+        ),
+    )
+    try:
+        return extract_json(raw)
+    except (ValueError, json.JSONDecodeError):
+        return {"action": "synthesize"}
+
+
+def synthesize_report(question, findings, config, llm):
+    """Generate the final research report from accumulated findings."""
+    banner("Synthesizing Report")
+    log(">>", "Generating comprehensive report ...", C.CYAN)
+    report = llm(
+        SYNTHESIZE_PROMPT.format(
+            question=question,
+            findings=_join_findings(findings, config.findings_limit * 2),
+        ),
+        "You are an expert research analyst who writes clear, thorough reports.",
+    )
+    return strip_think(report)
+
+
+# ── Orchestrator ─────────────────────────────────────────────────────────────
+
+
+def deepsearch(
+    question,
+    config=None,
+    llm=None,
+    search=None,
+    fetch=None,
+):
+    config = config or Config()
+
+    # Build default callables that close over config
+    if llm is None:
+        llm = lambda prompt, system="You are a research assistant.": llm_call(
+            prompt, system, model=config.model
+        )
+    if search is None:
+        search = search_ddg
+    if fetch is None:
+        fetch = lambda url: fetch_page(url, page_char_limit=config.page_char_limit)
+
     banner(f"DeepSearch: {question}")
 
-    all_findings = []   # list of short text blocks
+    all_findings = []
     visited_urls = set()
 
-    def findings_text(limit=FINDINGS_CONTEXT_LIMIT):
-        joined = "\n\n---\n\n".join(all_findings)
-        return truncate(joined, limit)
-
     try:
-        for iteration in range(1, max_iter + 1):
-            banner(f"Iteration {iteration} / {max_iter}")
+        for iteration in range(1, config.max_iterations + 1):
+            banner(f"Iteration {iteration} / {config.max_iterations}")
 
-            # ── 1. Plan queries ──────────────────────────────────────────
-            log(">>", "Planning search queries ...", C.CYAN)
-            ctx = ""
-            if all_findings:
-                ctx = f"Knowledge so far (abbreviated):\n{truncate(findings_text(), 4000)}"
-
-            raw = llm(
-                PLAN_PROMPT.format(
-                    n=QUERIES_PER_ROUND, context=ctx, question=question
-                ),
-                model=model,
+            queries = plan_queries(question, all_findings, config, llm)
+            round_findings = execute_searches(
+                queries, visited_urls, config, search, fetch
             )
-            try:
-                plan = extract_json(raw)
-                queries = plan.get("queries", [question])[:QUERIES_PER_ROUND]
-            except (ValueError, json.JSONDecodeError):
-                queries = [question]
-
-            for q in queries:
-                log("  ->", q, C.DIM)
-
-            # ── 2. Execute searches & fetch pages ────────────────────────
-            round_findings = []
-            for query in queries:
-                log("o", f"Searching: {query}", C.YELLOW)
-                results = search_ddg(query)
-
-                if not results:
-                    log("  !", "No results", C.RED)
-                    continue
-
-                for r in results:
-                    title = r.get("title", "")
-                    url = r.get("href", "")
-                    snippet = r.get("body", "")
-                    round_findings.append(f"[{title}]({url})\n{snippet}")
-                    log("  +", title[:70], C.GREEN)
-
-                # Fetch full page content for top N unseen URLs
-                urls = [
-                    r["href"]
-                    for r in results[:PAGES_TO_FETCH_PER_QUERY]
-                    if r.get("href") and r["href"] not in visited_urls
-                ]
-                for url in urls:
-                    visited_urls.add(url)
-                    log("  @", f"Fetching {url[:72]} ...", C.DIM)
-                    content = fetch_page(url)
-                    if content:
-                        round_findings.append(
-                            f"[Content from {url}]\n{content}"
-                        )
-
-                time.sleep(SEARCH_DELAY_SEC)
-
             all_findings.extend(round_findings)
+
             log(
                 "#",
                 f"{len(round_findings)} new findings  |  "
@@ -267,27 +345,12 @@ def deepsearch(question, model=DEFAULT_MODEL, max_iter=MAX_ITERATIONS):
                 C.MAGENTA,
             )
 
-            # ── 3. Decide: continue or synthesize ────────────────────────
-            if iteration < max_iter:
-                log("?", "Evaluating progress ...", C.CYAN)
-                raw = llm(
-                    DECIDE_PROMPT.format(
-                        question=question,
-                        iteration=iteration,
-                        max_iter=max_iter,
-                        findings=findings_text(),
-                    ),
-                    model=model,
+            if iteration < config.max_iterations:
+                decision = evaluate_progress(
+                    question, all_findings, iteration, config, llm
                 )
-                try:
-                    decision = extract_json(raw)
-                except (ValueError, json.JSONDecodeError):
-                    decision = {"action": "synthesize"}
-
                 if decision.get("action") == "search":
-                    gaps = decision.get("gaps", "")
-                    log("<>", f"Gaps identified: {gaps}", C.YELLOW)
-                    # Suggested queries feed into next iteration's context
+                    log("<>", f"Gaps identified: {decision.get('gaps', '')}", C.YELLOW)
                     continue
                 else:
                     conf = decision.get("confidence", "medium")
@@ -297,23 +360,11 @@ def deepsearch(question, model=DEFAULT_MODEL, max_iter=MAX_ITERATIONS):
     except KeyboardInterrupt:
         log("\n!", "Interrupted — synthesizing with what we have so far ...", C.YELLOW)
 
-    # ── 4. Synthesize final report ───────────────────────────────────────
     if not all_findings:
         log("!", "No findings collected. Cannot generate report.", C.RED)
         return ""
 
-    banner("Synthesizing Report")
-    log(">>", "Generating comprehensive report ...", C.CYAN)
-
-    report = llm(
-        SYNTHESIZE_PROMPT.format(
-            question=question,
-            findings=findings_text(limit=FINDINGS_CONTEXT_LIMIT * 2),
-        ),
-        system="You are an expert research analyst who writes clear, thorough reports.",
-        model=model,
-    )
-    report = strip_think(report)
+    report = synthesize_report(question, all_findings, config, llm)
 
     banner("Final Report")
     print(report)
@@ -323,14 +374,15 @@ def deepsearch(question, model=DEFAULT_MODEL, max_iter=MAX_ITERATIONS):
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
+
 def main():
     parser = argparse.ArgumentParser(
         description="DeepSearch — local deep research with DuckDuckGo + Ollama"
     )
     parser.add_argument("question", nargs="*", help="Research question")
-    parser.add_argument("-m", "--model", default=DEFAULT_MODEL, help="Ollama model name")
+    parser.add_argument("-m", "--model", default="qwen2.5", help="Ollama model name")
     parser.add_argument(
-        "-n", "--iterations", type=int, default=MAX_ITERATIONS,
+        "-n", "--iterations", type=int, default=5,
         help="Max search iterations",
     )
     args = parser.parse_args()
@@ -343,7 +395,8 @@ def main():
             print("No question provided.")
             sys.exit(1)
 
-    deepsearch(question, model=args.model, max_iter=args.iterations)
+    config = Config(model=args.model, max_iterations=args.iterations)
+    deepsearch(question, config=config)
 
 
 if __name__ == "__main__":
