@@ -12,7 +12,7 @@ Local deep research agent that iteratively searches the web via DuckDuckGo, fetc
 
 ## Prerequisites
 
-- [Ollama](https://ollama.com) running locally with a model pulled (default: `deepseek-r1`)
+- [Ollama](https://ollama.com) running locally with a model pulled (default: `qwen2.5`)
 - [Nix](https://nixos.org) (with flakes enabled) **or** Python 3.10+ with pip
 
 ## Usage
@@ -44,7 +44,7 @@ python deepsearch.py "your research question"
 deepsearch [-h] [-m MODEL] [-n ITERATIONS] [question ...]
 
   question              Research question (or omit for interactive prompt)
-  -m, --model MODEL     Ollama model name (default: deepseek-r1)
+  -m, --model MODEL     Ollama model name (default: qwen2.5)
   -n, --iterations N    Max search iterations (default: 5)
 ```
 

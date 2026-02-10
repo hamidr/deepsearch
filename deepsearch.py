@@ -19,7 +19,7 @@ from ddgs import DDGS
 
 # ── Configuration ────────────────────────────────────────────────────────────
 
-DEFAULT_MODEL = "deepseek-r1"
+DEFAULT_MODEL = "qwen2.5"
 MAX_ITERATIONS = 5
 QUERIES_PER_ROUND = 3
 RESULTS_PER_QUERY = 5
