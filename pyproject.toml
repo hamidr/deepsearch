@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deepsearch"
+version = "0.1.0"
+description = "Local deep research agent using DuckDuckGo + Ollama"
+requires-python = ">=3.10"
+dependencies = [
+    "ddgs>=9.0.0",
+    "ollama>=0.4.0",
+    "httpx>=0.27.0",
+    "beautifulsoup4>=4.12.0",
+]
+
+[project.scripts]
+deepsearch = "deepsearch:main"
+
+[tool.setuptools]
+py-modules = ["deepsearch"]
