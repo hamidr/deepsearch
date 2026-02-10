@@ -19,3 +19,6 @@ forage = "forage:main"
 
 [tool.setuptools]
 py-modules = ["forage"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
