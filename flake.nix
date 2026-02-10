@@ -5,13 +5,17 @@
   };
 
   outputs = inputs:
-    inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+    inputs.flake-parts.lib.mkFlake { inherit inputs; } ({ self, ... }: {
       systems = [
         "x86_64-linux"
         "aarch64-linux"
         "x86_64-darwin"
         "aarch64-darwin"
       ];
+
+      flake.overlays.default = final: _prev: {
+        forage = self.packages.${final.system}.default;
+      };
 
       perSystem = { pkgs, system, lib, ... }:
         let
@@ -136,5 +140,5 @@
             ];
           };
         };
-    };
+    });
 }
