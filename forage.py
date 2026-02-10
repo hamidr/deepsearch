@@ -219,9 +219,7 @@ def plan_queries(question, findings, config, llm):
         ctx = f"Knowledge so far (abbreviated):\n{truncate(_join_findings(findings, config.findings_limit), 4000)}"
 
     raw = llm(
-        PLAN_PROMPT.format(
-            n=config.queries_per_round, context=ctx, question=question
-        ),
+        PLAN_PROMPT.format(n=config.queries_per_round, context=ctx, question=question),
     )
     try:
         plan = extract_json(raw)
@@ -252,11 +250,7 @@ def execute_searches(queries, visited_urls, config, search, fetch):
             round_findings.append(f"[{title}]({url})\n{snippet}")
             log("  +", title[:70], C.GREEN)
 
-        urls = [
-            r["href"]
-            for r in results[: config.pages_per_query]
-            if r.get("href") and r["href"] not in visited_urls
-        ]
+        urls = [r["href"] for r in results[: config.pages_per_query] if r.get("href") and r["href"] not in visited_urls]
         for url in urls:
             visited_urls.add(url)
             log("  @", f"Fetching {url[:72]} ...", C.DIM)
@@ -314,9 +308,7 @@ def forage(
 
     # Build default callables that close over config
     if llm is None:
-        llm = lambda prompt, system="You are a research assistant.": llm_call(
-            prompt, system, model=config.model
-        )
+        llm = lambda prompt, system="You are a research assistant.": llm_call(prompt, system, model=config.model)
     if search is None:
         search = search_ddg
     if fetch is None:
@@ -332,9 +324,7 @@ def forage(
             banner(f"Iteration {iteration} / {config.max_iterations}")
 
             queries = plan_queries(question, all_findings, config, llm)
-            round_findings = execute_searches(
-                queries, visited_urls, config, search, fetch
-            )
+            round_findings = execute_searches(queries, visited_urls, config, search, fetch)
             all_findings.extend(round_findings)
 
             log(
@@ -346,9 +336,7 @@ def forage(
             )
 
             if iteration < config.max_iterations:
-                decision = evaluate_progress(
-                    question, all_findings, iteration, config, llm
-                )
+                decision = evaluate_progress(question, all_findings, iteration, config, llm)
                 if decision.get("action") == "search":
                     log("<>", f"Gaps identified: {decision.get('gaps', '')}", C.YELLOW)
                     continue
@@ -376,13 +364,14 @@ def forage(
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Forage — local deep research with DuckDuckGo + Ollama"
-    )
+    parser = argparse.ArgumentParser(description="Forage — local deep research with DuckDuckGo + Ollama")
     parser.add_argument("question", nargs="*", help="Research question")
     parser.add_argument("-m", "--model", default="qwen2.5", help="Ollama model name")
     parser.add_argument(
-        "-n", "--iterations", type=int, default=5,
+        "-n",
+        "--iterations",
+        type=int,
+        default=5,
         help="Max search iterations",
     )
     args = parser.parse_args()
