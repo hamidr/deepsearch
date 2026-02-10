@@ -21,7 +21,7 @@ Local deep research agent that iteratively searches the web via DuckDuckGo, fetc
 
 ```sh
 # Run directly
-nix run github:hamidr/deepsearch -- "your research question"
+nix run github:hamidr/forage -- "your research question"
 
 # Or build and run
 nix build
