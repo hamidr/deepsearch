@@ -101,7 +101,7 @@
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
-                ./forage.py
+                ./forage
                 ./pyproject.toml
               ];
             };

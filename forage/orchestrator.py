@@ -1,0 +1,76 @@
+"""Orchestrator: wires I/O implementations and drives the research loop."""
+
+from .domain import Config
+from .io import fetch_page, llm_call, search_ddg
+from .model import resolve_model
+from .steps import (
+    evaluate_progress,
+    execute_searches,
+    plan_queries,
+    synthesize_report,
+)
+from .terminal import C, banner, log
+
+
+def forage(
+    question,
+    config=None,
+    llm=None,
+    search=None,
+    fetch=None,
+):
+    if config is None:
+        config = Config(model=resolve_model())
+
+    # Build default callables that close over config
+    if llm is None:
+        llm = lambda prompt, system="You are a research assistant.": llm_call(prompt, system, model=config.model)
+    if search is None:
+        search = search_ddg
+    if fetch is None:
+        fetch = lambda url: fetch_page(url, page_char_limit=config.page_char_limit)
+
+    banner(f"Forage: {question}")
+
+    all_findings = []
+    visited_urls = set()
+
+    try:
+        for iteration in range(1, config.max_iterations + 1):
+            banner(f"Iteration {iteration} / {config.max_iterations}")
+
+            queries = plan_queries(question, all_findings, config, llm)
+            round_findings = execute_searches(queries, visited_urls, config, search, fetch)
+            all_findings.extend(round_findings)
+
+            log(
+                "#",
+                f"{len(round_findings)} new findings  |  "
+                f"{len(all_findings)} total  |  "
+                f"{len(visited_urls)} pages fetched",
+                C.MAGENTA,
+            )
+
+            if iteration < config.max_iterations:
+                decision = evaluate_progress(question, all_findings, iteration, config, llm)
+                if decision.get("action") == "search":
+                    log("<>", f"Gaps identified: {decision.get('gaps', '')}", C.YELLOW)
+                    continue
+                else:
+                    conf = decision.get("confidence", "medium")
+                    log("*", f"Sufficient information gathered (confidence: {conf})", C.GREEN)
+                    break
+
+    except KeyboardInterrupt:
+        log("\n!", "Interrupted — synthesizing with what we have so far ...", C.YELLOW)
+
+    if not all_findings:
+        log("!", "No findings collected. Cannot generate report.", C.RED)
+        return ""
+
+    report = synthesize_report(question, all_findings, config, llm)
+
+    banner("Final Report")
+    print(report)
+
+    return report
