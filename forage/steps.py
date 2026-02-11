@@ -6,17 +6,19 @@ interpreting Ok/Err results.
 """
 
 import json
-import time
 
 from .domain import (
     Config,
     ContinueSearching,
     Err,
     EvalResult,
+    Finding,
     LogEvent,
     Ok,
     PlanResult,
     ReadyToSynthesize,
+    SearchResult,
+    SearchRoundResult,
 )
 from .parsing import extract_json, strip_think, truncate
 from .prompts import DECIDE_PROMPT, PLAN_PROMPT, SYNTHESIZE_PROMPT
@@ -54,35 +56,31 @@ def plan_queries(question, findings, config, llm):
     return Ok(PlanResult(queries=queries, logs=logs))
 
 
-def execute_searches(queries, visited_urls, config, search, fetch):
-    """Run queries, fetch pages, return new findings. Mutates visited_urls."""
-    round_findings = []
-    for query in queries:
-        log("o", f"Searching: {query}", C.YELLOW)
-        results = search(query, config.results_per_query)
+def process_search_results(raw_results, visited_urls, pages_per_query):
+    """Pure: convert raw DDG results into Findings and pick URLs to fetch.
 
-        if not results:
-            log("  !", "No results", C.RED)
-            continue
+    Returns (snippet_findings, urls_to_fetch, logs).
+    Does not perform any I/O.
+    """
+    logs = []
+    findings = []
+    results = [SearchResult.from_ddg(r) for r in raw_results]
 
-        for r in results:
-            title = r.get("title", "")
-            url = r.get("href", "")
-            snippet = r.get("body", "")
-            round_findings.append(f"[{title}]({url})\n{snippet}")
-            log("  +", title[:70], C.GREEN)
+    for sr in results:
+        findings.append(Finding(
+            source_url=sr.url,
+            title=sr.title,
+            content=sr.snippet,
+            kind="snippet",
+        ))
+        logs.append(LogEvent("  +", sr.title[:70], C.GREEN))
 
-        urls = [r["href"] for r in results[: config.pages_per_query] if r.get("href") and r["href"] not in visited_urls]
-        for url in urls:
-            visited_urls.add(url)
-            log("  @", f"Fetching {url[:72]} ...", C.DIM)
-            content = fetch(url)
-            if content:
-                round_findings.append(f"[Content from {url}]\n{content}")
+    urls_to_fetch = [
+        sr.url for sr in results[:pages_per_query]
+        if sr.url and sr.url not in visited_urls
+    ]
 
-        time.sleep(config.search_delay)
-
-    return round_findings
+    return findings, urls_to_fetch, logs
 
 
 def evaluate_progress(question, findings, iteration, config, llm):
