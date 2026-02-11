@@ -142,7 +142,8 @@ def forage(
         log("!", "No findings collected. Cannot generate report.", C.RED)
         return ""
 
-    report = synthesize_report(question, all_findings_rendered, config, llm)
+    report, synth_logs = synthesize_report(question, all_findings_rendered, config, llm)
+    _emit_logs(synth_logs)
 
     banner("Final Report")
     print(report)

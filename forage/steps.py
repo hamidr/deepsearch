@@ -8,7 +8,6 @@ interpreting Ok/Err results.
 import json
 
 from .domain import (
-    Config,
     ContinueSearching,
     Err,
     EvalResult,
@@ -18,11 +17,10 @@ from .domain import (
     PlanResult,
     ReadyToSynthesize,
     SearchResult,
-    SearchRoundResult,
 )
 from .parsing import extract_json, strip_think, truncate
 from .prompts import DECIDE_PROMPT, PLAN_PROMPT, SYNTHESIZE_PROMPT
-from .terminal import C, banner, log
+from .terminal import C
 
 
 def _join_findings(findings, limit):
@@ -113,9 +111,11 @@ def evaluate_progress(question, findings, iteration, config, llm):
 
 
 def synthesize_report(question, findings, config, llm):
-    """Generate the final research report from accumulated findings."""
-    banner("Synthesizing Report")
-    log(">>", "Generating comprehensive report ...", C.CYAN)
+    """Generate the final research report. Returns (report, logs)."""
+    logs = [
+        LogEvent("Synthesizing Report", "", kind="banner"),
+        LogEvent(">>", "Generating comprehensive report ...", C.CYAN),
+    ]
     report = llm(
         SYNTHESIZE_PROMPT.format(
             question=question,
@@ -123,4 +123,4 @@ def synthesize_report(question, findings, config, llm):
         ),
         "You are an expert research analyst who writes clear, thorough reports.",
     )
-    return strip_think(report)
+    return strip_think(report), logs
