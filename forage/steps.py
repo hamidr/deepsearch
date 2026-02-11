@@ -1,9 +1,14 @@
-"""Step functions for the research loop."""
+"""Step functions for the research loop.
+
+Pure functions that return Result types and LogEvent lists instead of
+performing I/O directly. The orchestrator handles emitting logs and
+interpreting Ok/Err results.
+"""
 
 import json
 import time
 
-from .domain import Config
+from .domain import Config, Err, LogEvent, Ok, PlanResult
 from .parsing import extract_json, strip_think, truncate
 from .prompts import DECIDE_PROMPT, PLAN_PROMPT, SYNTHESIZE_PROMPT
 from .terminal import C, banner, log
@@ -15,8 +20,12 @@ def _join_findings(findings, limit):
 
 
 def plan_queries(question, findings, config, llm):
-    """Ask LLM for search queries based on the question and findings so far."""
-    log(">>", "Planning search queries ...", C.CYAN)
+    """Ask LLM for search queries. Returns Result[PlanResult].
+
+    Pure except for the LLM call (injected). Accumulates LogEvents
+    instead of printing directly.
+    """
+    logs = [LogEvent(">>", "Planning search queries ...", C.CYAN)]
     ctx = ""
     if findings:
         ctx = f"Knowledge so far (abbreviated):\n{truncate(_join_findings(findings, config.findings_limit), 4000)}"
@@ -28,12 +37,12 @@ def plan_queries(question, findings, config, llm):
         plan = extract_json(raw)
         raw_queries = plan.get("queries", [question])[: config.queries_per_round]
         queries = [q[0] if isinstance(q, list) else q for q in raw_queries]
-    except (ValueError, json.JSONDecodeError):
-        queries = [question]
+    except (ValueError, json.JSONDecodeError) as e:
+        return Err(error=str(e), context="plan_queries: failed to parse LLM response")
 
     for q in queries:
-        log("  ->", q, C.DIM)
-    return queries
+        logs.append(LogEvent("  ->", q, C.DIM))
+    return Ok(PlanResult(queries=queries, logs=logs))
 
 
 def execute_searches(queries, visited_urls, config, search, fetch):

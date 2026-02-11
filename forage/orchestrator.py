@@ -1,6 +1,6 @@
 """Orchestrator: wires I/O implementations and drives the research loop."""
 
-from .domain import Config
+from .domain import Config, Err, Ok
 from .io import fetch_page, llm_call, search_ddg
 from .model import resolve_model
 from .steps import (
@@ -10,6 +10,15 @@ from .steps import (
     synthesize_report,
 )
 from .terminal import C, banner, log
+
+
+def _emit_logs(events):
+    """Emit a list of LogEvents to the terminal."""
+    for evt in events:
+        if evt.kind == "banner":
+            banner(evt.message)
+        else:
+            log(evt.icon, evt.message, evt.color)
 
 
 def forage(
@@ -39,7 +48,15 @@ def forage(
         for iteration in range(1, config.max_iterations + 1):
             banner(f"Iteration {iteration} / {config.max_iterations}")
 
-            queries = plan_queries(question, all_findings, config, llm)
+            result = plan_queries(question, all_findings, config, llm)
+            match result:
+                case Ok(value=plan):
+                    _emit_logs(plan.logs)
+                    queries = plan.queries
+                case Err(error=error):
+                    log("!", f"Query planning failed: {error}", C.YELLOW)
+                    queries = [question]
+
             round_findings = execute_searches(queries, visited_urls, config, search, fetch)
             all_findings.extend(round_findings)
 
