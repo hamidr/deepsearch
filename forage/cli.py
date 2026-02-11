@@ -4,7 +4,7 @@ import argparse
 import sys
 
 from .domain import Config
-from .model import resolve_model
+from .model import resolve_model_or_exit
 from .orchestrator import forage
 from .terminal import C
 
@@ -30,7 +30,7 @@ def main():
             print("No question provided.")
             sys.exit(1)
 
-    model = resolve_model(args.model)
+    model = resolve_model_or_exit(args.model)
     config = Config(model=model, max_iterations=args.iterations)
     forage(question, config=config)
 

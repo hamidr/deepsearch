@@ -4,7 +4,7 @@ import time as _time
 
 from .domain import Config, ContinueSearching, Err, Finding, Ok, ReadyToSynthesize
 from .io import fetch_page, llm_call, search_ddg
-from .model import resolve_model
+from .model import resolve_model_or_exit
 from .steps import (
     evaluate_progress,
     plan_queries,
@@ -72,7 +72,7 @@ def forage(
     fetch=None,
 ):
     if config is None:
-        config = Config(model=resolve_model())
+        config = Config(model=resolve_model_or_exit())
 
     # Build default callables that close over config
     if llm is None:
