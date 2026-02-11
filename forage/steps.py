@@ -8,7 +8,16 @@ interpreting Ok/Err results.
 import json
 import time
 
-from .domain import Config, Err, LogEvent, Ok, PlanResult
+from .domain import (
+    Config,
+    ContinueSearching,
+    Err,
+    EvalResult,
+    LogEvent,
+    Ok,
+    PlanResult,
+    ReadyToSynthesize,
+)
 from .parsing import extract_json, strip_think, truncate
 from .prompts import DECIDE_PROMPT, PLAN_PROMPT, SYNTHESIZE_PROMPT
 from .terminal import C, banner, log
@@ -77,8 +86,8 @@ def execute_searches(queries, visited_urls, config, search, fetch):
 
 
 def evaluate_progress(question, findings, iteration, config, llm):
-    """Ask LLM whether to continue searching or synthesize."""
-    log("?", "Evaluating progress ...", C.CYAN)
+    """Ask LLM whether to continue searching or synthesize. Returns Result[EvalResult]."""
+    logs = [LogEvent("?", "Evaluating progress ...", C.CYAN)]
     raw = llm(
         DECIDE_PROMPT.format(
             question=question,
@@ -88,9 +97,21 @@ def evaluate_progress(question, findings, iteration, config, llm):
         ),
     )
     try:
-        return extract_json(raw)
-    except (ValueError, json.JSONDecodeError):
-        return {"action": "synthesize"}
+        parsed = extract_json(raw)
+    except (ValueError, json.JSONDecodeError) as e:
+        return Err(error=str(e), context="evaluate_progress: failed to parse LLM response")
+
+    if parsed.get("action") == "search":
+        decision = ContinueSearching(
+            gaps=parsed.get("gaps", ""),
+            suggested_queries=parsed.get("queries", []),
+        )
+    else:
+        decision = ReadyToSynthesize(
+            confidence=parsed.get("confidence", "medium"),
+        )
+
+    return Ok(EvalResult(decision=decision, logs=logs))
 
 
 def synthesize_report(question, findings, config, llm):

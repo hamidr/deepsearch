@@ -1,6 +1,6 @@
 """Orchestrator: wires I/O implementations and drives the research loop."""
 
-from .domain import Config, Err, Ok
+from .domain import Config, ContinueSearching, Err, Ok, ReadyToSynthesize
 from .io import fetch_page, llm_call, search_ddg
 from .model import resolve_model
 from .steps import (
@@ -69,14 +69,21 @@ def forage(
             )
 
             if iteration < config.max_iterations:
-                decision = evaluate_progress(question, all_findings, iteration, config, llm)
-                if decision.get("action") == "search":
-                    log("<>", f"Gaps identified: {decision.get('gaps', '')}", C.YELLOW)
-                    continue
-                else:
-                    conf = decision.get("confidence", "medium")
-                    log("*", f"Sufficient information gathered (confidence: {conf})", C.GREEN)
-                    break
+                eval_result = evaluate_progress(question, all_findings, iteration, config, llm)
+                match eval_result:
+                    case Ok(value=ev):
+                        _emit_logs(ev.logs)
+                        match ev.decision:
+                            case ContinueSearching(gaps=gaps):
+                                log("<>", f"Gaps identified: {gaps}", C.YELLOW)
+                                continue
+                            case ReadyToSynthesize(confidence=conf):
+                                log("*", f"Sufficient information gathered (confidence: {conf})", C.GREEN)
+                                break
+                    case Err(error=error):
+                        log("!", f"Progress evaluation failed: {error}", C.YELLOW)
+                        log("*", "Falling back to synthesize", C.YELLOW)
+                        break
 
     except KeyboardInterrupt:
         log("\n!", "Interrupted — synthesizing with what we have so far ...", C.YELLOW)
