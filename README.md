@@ -1,5 +1,10 @@
 # Forage
 
+[![GitHub release](https://img.shields.io/github/v/release/hamidr/forage)](https://github.com/hamidr/forage/releases)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Nix](https://img.shields.io/badge/Nix-flake-5277C3?logo=nixos)](https://nixos.org)
+[![Ollama](https://img.shields.io/badge/Ollama-local%20LLM-black)](https://ollama.com)
+
 Local deep research agent that iteratively searches the web via DuckDuckGo, fetches pages, and uses a local LLM (via [Ollama](https://ollama.com)) to analyze findings, identify knowledge gaps, refine queries, and synthesize a report.
 
 ## How it works
