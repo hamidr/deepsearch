@@ -29,7 +29,7 @@
             {
               x86_64-linux = {
                 url = "https://files.pythonhosted.org/packages/c3/7b/cbd5d999a07ff2a21465975d4eb477ae6f69765e8fe8c9087dab250180d8/primp-0.15.0-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl";
-                hash = "sha256-wYtFwj+UAWIVYtIzNFUiJCNhequnFoccXo/sTfoOsWE=";
+                hash = "sha256-wYtFwj+UAWIV9i0jNFUiJCNiF6rrcWhxzg5Nz6COsWE=";
               };
               aarch64-linux = {
                 url = "https://files.pythonhosted.org/packages/1b/6e/a6221c612e61303aec2bcac3f0a02e8b67aee8c0db7bdc174aeb8010f975/primp-0.15.0-cp38-abi3-manylinux_2_34_aarch64.whl";
